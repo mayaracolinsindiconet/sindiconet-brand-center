@@ -80,8 +80,8 @@ const config: Config = {
         },
       },
       fontFamily: {
-        headline: ['"Stack Sans"', 'sans-serif'],
-        body:     ['"Open Sans"', 'sans-serif'],
+        headline: ['var(--font-stack-sans)', '"Stack Sans Headline"', 'sans-serif'],
+        body:     ['var(--font-open-sans)', '"Open Sans"', 'sans-serif'],
       },
       fontWeight: {
         regular:  '400',
