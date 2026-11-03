@@ -13,7 +13,8 @@ const allLinks = [
   { href: '/identidade',    label: 'Identidade'  },
   { href: '/banco-imagens', label: 'Banco de Imagens' },
   { href: '/downloads',     label: 'Downloads'   },
-  { href: '/tom-de-voz',    label: 'Tom de Voz IA', highlight: true },
+  // Desativado do menu (a página continua existindo em /tom-de-voz):
+  // { href: '/tom-de-voz',    label: 'Tom de Voz IA', highlight: true },
 ]
 
 // --- Component ---------------------------------------------------------------

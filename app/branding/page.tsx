@@ -102,9 +102,6 @@ export default function FundacaoPage() {
       {/* Hero */}
       <div className="bg-[#101e37] pt-28 pb-20 px-6 relative overflow-hidden">
         <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(ellipse 60% 70% at 80% 20%, rgba(62,119,219,0.32) 0%, transparent 70%), radial-gradient(ellipse 50% 60% at 0% 100%, rgba(31,60,110,0.6) 0%, transparent 70%)' }} />
-        <div className="absolute inset-0 pointer-events-none opacity-[0.06]" style={{ backgroundImage: 'linear-gradient(rgba(255,255,255,0.6) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.6) 1px, transparent 1px)', backgroundSize: '56px 56px', maskImage: 'linear-gradient(to bottom, black, transparent 85%)' }} />
-        <img src="/assets/logos/sindiconet-simbolo-branca.svg" alt="" aria-hidden="true"
-          className="hidden md:block absolute right-[-60px] top-1/2 -translate-y-1/2 w-[440px] opacity-[0.06] pointer-events-none select-none" />
         <div className="max-w-7xl mx-auto relative">
           <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}
             className="inline-flex items-center gap-2.5 text-[#6e99e4] text-xs font-semibold uppercase tracking-[0.2em] font-body mb-5">
@@ -115,22 +112,11 @@ export default function FundacaoPage() {
             Branding
           </motion.h1>
           <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.4, delay: 0.15 }}
-            className="font-body text-white/60 text-lg max-w-xl mb-10">
+            className="font-body text-white/60 text-lg max-w-xl mb-8">
             Os alicerces estratégicos que definem nossa verdade, nosso lugar no mundo e como nos expressamos.
           </motion.p>
-          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, delay: 0.25 }}
-            className="flex flex-col md:flex-row md:items-stretch gap-3 max-w-4xl">
-            <div className="flex-1 rounded-2xl bg-white/[0.06] border border-white/10 backdrop-blur-sm px-6 py-5">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/45 font-body mb-2">Tagline</p>
-              <p className="font-headline font-bold text-xl md:text-2xl text-white leading-snug">Inteligência para quem cuida de condomínio.</p>
-            </div>
-            <div className="rounded-2xl bg-[#3e77db] px-6 py-5 md:min-w-[280px]">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/70 font-body mb-2">O convite</p>
-              <p className="font-headline font-bold text-xl md:text-2xl text-white leading-snug">Pergunte ao SíndicoNet.</p>
-            </div>
-          </motion.div>
-          <div className="flex flex-wrap gap-2 mt-6">
-            {['30 anos de conteúdo condominial', 'Catorze mil respostas', 'Arquétipo Guardião'].map((chip) => (
+          <div className="flex flex-wrap gap-2">
+            {['30 anos de conteúdo condominial', '20 mil respostas', 'Arquétipo Guardião'].map((chip) => (
               <span key={chip} className="px-3 py-1.5 rounded-full border border-white/15 text-white/70 text-xs font-body">{chip}</span>
             ))}
           </div>
@@ -201,13 +187,13 @@ export default function FundacaoPage() {
                     Manifesto · O convite é uma pergunta
                   </p>
                   <div className="space-y-6 max-w-3xl font-headline text-white">
-                    <p className="text-2xl md:text-3xl font-semibold leading-snug">
+                    <p className="text-2xl md:text-3xl font-bold leading-snug">
                       Há 30 anos, alguém cuida de condomínio. E há 30 anos, essa pessoa pergunta.{' '}
                       <span className="text-[#101e37]">Pode multar? Pode cobrar? Pode reformar? Quem paga? Quem decide?</span>
                     </p>
-                    <p className="text-lg md:text-xl leading-relaxed text-white/90">Cada pergunta virou uma matéria. Uma coluna. Uma decisão comentada. Um curso. Uma cotação. Um encontro. Catorze mil respostas, escritas por quem entende de condomínio.</p>
-                    <p className="text-lg md:text-xl leading-relaxed text-white/90">Hoje, cada uma delas responde à sua pergunta. Não uma inteligência que sabe de tudo. Uma inteligência que sabe de condomínio.</p>
-                    <p className="text-lg md:text-xl leading-relaxed text-white/90">Dentro do conteúdo. Da capacitação. Dos fornecedores. Da comunidade. Dos dados. Dos eventos. Num só lugar. Para quem cuida.</p>
+                    <p className="text-lg md:text-xl font-bold leading-relaxed text-white/90">Cada pergunta virou uma matéria. Uma coluna. Uma decisão comentada. Um curso. Uma cotação. Um encontro. Vinte mil respostas, escritas por quem entende de condomínio.</p>
+                    <p className="text-lg md:text-xl font-bold leading-relaxed text-white/90">Hoje, cada uma delas responde à sua pergunta. Não uma inteligência que sabe de tudo. Uma inteligência que sabe de condomínio.</p>
+                    <p className="text-lg md:text-xl font-bold leading-relaxed text-white/90">Dentro do conteúdo. Da capacitação. Dos fornecedores. Da comunidade. Dos dados. Dos eventos. Num só lugar. Para quem cuida.</p>
                   </div>
                   <div className="mt-10 pt-8 border-t border-white/20">
                     <p className="font-headline font-bold text-4xl md:text-5xl text-[#101e37] leading-tight">Pergunte ao SíndicoNet.</p>
@@ -562,7 +548,7 @@ export default function FundacaoPage() {
               <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#101e37]/45 font-body mb-5 mt-10">Diferenciais competitivos</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {[
-                  { num: '01', title: 'Pioneirismo e Autoridade',   desc: 'Quase 30 anos ditando os rumos do mercado condominial. Nossa história se confunde com a evolução da profissão de síndico no Brasil.' },
+                  { num: '01', title: 'Pioneirismo e Autoridade',   desc: '30 anos ditando os rumos do mercado condominial. Nossa história se confunde com a evolução da profissão de síndico no Brasil.' },
                   { num: '02', title: 'Ecossistema Completo',       desc: 'A única plataforma que integra conteúdo de ponta, educação certificada, marketplace seguro e comunidade engajada em um só lugar.' },
                   { num: '03', title: 'Curadoria Rigorosa',         desc: 'Informação validada por especialistas e fornecedores rigorosamente homologados. A confiança é o nosso principal ativo.' },
                   { num: '04', title: 'Inovação Contínua',          desc: 'Pioneiros na adoção de Inteligência Artificial e novas tecnologias para transformar a gestão condominial no Brasil.' },
@@ -645,7 +631,7 @@ export default function FundacaoPage() {
                     <p className="text-[10px] font-semibold uppercase tracking-widest text-[#3e77db] font-body mb-6">Fundador & Diretor Executivo</p>
                     <div className="space-y-4">
                       {[
-                        { label: 'Pioneirismo',  desc: 'Quase 30 anos à frente de um mercado que ele ajudou a construir.' },
+                        { label: 'Pioneirismo',  desc: '30 anos à frente de um mercado que ele ajudou a construir.' },
                         { label: 'Autoridade',   desc: 'A referência que o setor busca para entender tendências. Palestrante nos maiores eventos do mercado condominial.' },
                         { label: 'Visão',        desc: 'Antecipa movimentos do mercado com décadas de antecedência. Já previu a profissionalização, agora aponta a era da inteligência.' },
                       ].map((item) => (
