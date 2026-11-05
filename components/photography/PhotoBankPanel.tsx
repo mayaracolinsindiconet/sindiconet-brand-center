@@ -16,6 +16,18 @@ import {
 
 const BANK_PIN_KEY = 'banco-imagens-pin'
 
+// Foto escolhida para envio. As tags sao sugeridas por IA logo apos a escolha
+// (uma chamada por foto) e podem ser corrigidas antes de enviar.
+type PendingUpload = {
+  key: string
+  file: File
+  preview: string
+  status: 'analisando' | 'pronto' | 'erro'
+  styles: string[]
+  subjects: string[]
+  open: boolean
+}
+
 // O pilar fotografico nao e mais escolhido pelo usuario: a IA analisa a cena
 // descrita e decide internamente qual pilar (ou o especial de obra/reforma)
 // melhor se adequa. Ver PILLAR_AUTO usado no envio do formulario.
@@ -139,9 +151,8 @@ export function PhotoBankPanel() {
   const [uploadError, setUploadError] = useState('')
   const [uploadProgress, setUploadProgress] = useState('')
   // Tags pre-selecionadas para todas as imagens do proximo envio (o perfil ja entra marcado).
-  const [uploadTags, setUploadTags] = useState<string[]>([profileTag(DEFAULT_PROFILE)])
-  const [uploadSubjects, setUploadSubjects] = useState<string[]>([])
-  const [pendingFiles, setPendingFiles] = useState<File[]>([])
+  const [pendingFiles, setPendingFiles] = useState<PendingUpload[]>([])
+  const analyzingCount = pendingFiles.filter((p) => p.status === 'analisando').length
 
   const [lightboxEntry, setLightboxEntry] = useState<BankEntry | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
@@ -261,8 +272,6 @@ export function PhotoBankPanel() {
     if (next === profile) return
     const allowed = new Set(getStyleChips(next).map((c) => c.id))
     setProfile(next)
-    // A tag de perfil das imagens a enviar acompanha o botao escolhido.
-    setUploadTags((prev) => [...prev.filter((t) => t !== profileTag(profile)), profileTag(next)])
     setSelectedStyles((prev) => prev.filter((id) => allowed.has(id)))
   }
 
@@ -453,12 +462,86 @@ export function PhotoBankPanel() {
     }
   }
 
-  function toggleUploadTag(id: string) {
-    setUploadTags((prev) => prev.includes(id) ? prev.filter((t) => t !== id) : [...prev, id])
+  function updatePending(key: string, patch: Partial<PendingUpload>) {
+    setPendingFiles((prev) => prev.map((p) => (p.key === key ? { ...p, ...patch } : p)))
   }
 
-  function toggleUploadSubject(id: string) {
-    setUploadSubjects((prev) => prev.includes(id) ? prev.filter((t) => t !== id) : [...prev, id])
+  function togglePendingTag(key: string, field: 'styles' | 'subjects', id: string) {
+    setPendingFiles((prev) =>
+      prev.map((p) => {
+        if (p.key !== key) return p
+        const list = p[field]
+        return { ...p, [field]: list.includes(id) ? list.filter((t) => t !== id) : [...list, id] }
+      })
+    )
+  }
+
+  function removePending(key: string) {
+    setPendingFiles((prev) => {
+      const item = prev.find((p) => p.key === key)
+      if (item) URL.revokeObjectURL(item.preview)
+      return prev.filter((p) => p.key !== key)
+    })
+  }
+
+  function clearPending() {
+    setPendingFiles((prev) => {
+      prev.forEach((p) => URL.revokeObjectURL(p.preview))
+      return []
+    })
+  }
+
+  // Reduz a foto para ~640 px antes de mandar a IA: basta para reconhecer a cena
+  // e evita o limite de tamanho das requisicoes.
+  function shrinkForTagging(file: File, maxSide = 640): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file)
+      const img = new Image()
+      img.onload = () => {
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height))
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.max(1, Math.round(img.width * scale))
+        canvas.height = Math.max(1, Math.round(img.height * scale))
+        const ctx = canvas.getContext('2d')
+        if (!ctx) { URL.revokeObjectURL(url); return reject(new Error('canvas indisponivel')) }
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(0, 0, canvas.width, canvas.height)
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+        URL.revokeObjectURL(url)
+        resolve(canvas.toDataURL('image/jpeg', 0.8))
+      }
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('imagem invalida')) }
+      img.src = url
+    })
+  }
+
+  async function autoTag(item: PendingUpload) {
+    try {
+      const imageBase64 = await shrinkForTagging(item.file)
+      const res = await fetch('/api/photo-bank/auto-tag', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-bank-pin': reviewPin },
+        body: JSON.stringify({ imageBase64 }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !Array.isArray(data.styles)) throw new Error(data.error || 'falha')
+      updatePending(item.key, { status: 'pronto', styles: data.styles, subjects: Array.isArray(data.subjects) ? data.subjects : [] })
+    } catch {
+      // sem sugestao: fica com a tag de perfil padrao para a equipe completar
+      updatePending(item.key, { status: 'erro', open: true })
+    }
+  }
+
+  // Analisa varias fotos em paralelo, ate 3 por vez.
+  async function autoTagAll(items: PendingUpload[]) {
+    const queue = [...items]
+    const worker = async () => {
+      while (queue.length) {
+        const next = queue.shift()
+        if (next) await autoTag(next)
+      }
+    }
+    await Promise.all([worker(), worker(), worker()])
   }
 
   // O banco aceita apenas JPG e PNG. O tipo e deduzido pelo tipo do arquivo ou, se o
@@ -480,20 +563,33 @@ export function PhotoBankPanel() {
     if (!files || files.length === 0) return
     const picked = Array.from(files)
     setUploadError('')
-    setPendingFiles((prev) => {
-      const keys = new Set(prev.map((f) => f.name + ':' + f.size))
-      return [...prev, ...picked.filter((f) => !keys.has(f.name + ':' + f.size))]
-    })
+    const existing = new Set(pendingFiles.map((p) => p.key))
+    const fresh: PendingUpload[] = picked
+      .filter((f) => getAllowedContentType(f) !== null)
+      .map((f) => ({
+        key: f.name + ':' + f.size + ':' + f.lastModified,
+        file: f,
+        preview: URL.createObjectURL(f),
+        status: 'analisando' as const,
+        styles: [profileTag(profile)],
+        subjects: [],
+        open: false,
+      }))
+      .filter((p) => !existing.has(p.key))
+    const rejected = picked.filter((f) => getAllowedContentType(f) === null).map((f) => f.name)
+    if (rejected.length) setUploadError('Ignorado(s) por nao ser JPG ou PNG: ' + rejected.join(', ') + '.')
+    setPendingFiles((prev) => [...prev, ...fresh])
     e.target.value = ''
+    if (fresh.length) void autoTagAll(fresh)
   }
 
   async function handleUpload() {
     if (pendingFiles.length === 0) return
     setUploading(true)
     setUploadError('')
-    const allFiles = pendingFiles
-    const fileList = allFiles.filter((f) => getAllowedContentType(f) !== null)
-    const rejected = allFiles.filter((f) => getAllowedContentType(f) === null).map((f) => f.name)
+    const items = pendingFiles
+    const fileList = items.filter((p) => getAllowedContentType(p.file) !== null)
+    const rejected = items.filter((p) => getAllowedContentType(p.file) === null).map((p) => p.file.name)
     const pinHeaders = { 'x-bank-pin': reviewPin }
     let successCount = 0
     const failed: string[] = []
@@ -514,7 +610,8 @@ export function PhotoBankPanel() {
     }
 
     for (let i = 0; i < fileList.length; i++) {
-      const file = fileList[i]
+      const item = fileList[i]
+      const file = item.file
       const label = (i + 1) + '/' + fileList.length
       try {
         // 1) codigo do arquivo + conferencia de duplicada ANTES de enviar
@@ -547,7 +644,7 @@ export function PhotoBankPanel() {
         const regRes = await fetch('/api/photo-bank/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...pinHeaders },
-          body: JSON.stringify({ url: blob.url, fileName: file.name, hash, styles: uploadTags, subjects: uploadSubjects }),
+          body: JSON.stringify({ url: blob.url, fileName: file.name, hash, styles: item.styles, subjects: item.subjects }),
         })
         if (regRes.status === 409) {
           const dupData = await regRes.json().catch(() => ({}))
@@ -577,7 +674,7 @@ export function PhotoBankPanel() {
     setApprovedPage(1)
     await fetchApproved({ page: 1 })
     setUploading(false)
-    setPendingFiles([])
+    clearPending()
   }
 
   async function deleteApprovedEntry(id: string) {
@@ -1125,7 +1222,7 @@ export function PhotoBankPanel() {
                     <p className="text-[10px] font-body text-[#3D3D3D]/50">
                       {uploading
                         ? uploadProgress || 'Enviando...'
-                        : 'Apenas JPG e PNG. 1) Escolha as fotos, 2) marque as tags, 3) clique em Enviar. Imagens exatamente iguais as ja existentes sao bloqueadas.'}
+                        : 'Apenas JPG e PNG. Escolha uma ou varias fotos: a IA marca as tags de cada uma. Confira, ajuste se precisar e clique em Enviar. Imagens exatamente iguais as ja existentes sao bloqueadas.'}
                     </p>
                   </div>
                   <label className={'shrink-0 px-4 py-2 rounded-lg bg-[#3e77db] hover:bg-[#2d63c8] text-white text-xs font-semibold font-body cursor-pointer transition-colors ' + (uploading ? 'opacity-50 pointer-events-none' : '')}>
@@ -1140,72 +1237,119 @@ export function PhotoBankPanel() {
                     />
                   </label>
                 </div>
-                <p className="text-[10px] font-semibold uppercase tracking-wide text-[#3D3D3D]/40 font-body mb-1.5">Tags de todas as imagens deste envio</p>
-                <div className="flex flex-wrap gap-1.5 mb-3">
-                  {getAllEntryTagChips().map((chip) => (
-                    <button
-                      key={chip.id}
-                      type="button"
-                      onClick={() => toggleUploadTag(chip.id)}
-                      className={
-                        'px-2.5 py-1 rounded-lg text-[11px] font-semibold font-body transition-colors ' +
-                        (uploadTags.includes(chip.id) ? 'bg-[#101e37] text-white' : 'bg-white text-[#3D3D3D]/60')
-                      }
-                    >
-                      {chip.label}
-                    </button>
-                  ))}
-                </div>
-                <p className="text-[10px] font-semibold uppercase tracking-wide text-[#3D3D3D]/40 font-body mb-1.5">Quem aparece (opcional)</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {SUBJECT_CHIPS.map((chip) => (
-                    <button
-                      key={chip.id}
-                      type="button"
-                      onClick={() => toggleUploadSubject(chip.id)}
-                      className={
-                        'px-2.5 py-1 rounded-lg text-[11px] font-semibold font-body transition-colors ' +
-                        (uploadSubjects.includes(chip.id) ? 'bg-[#101e37] text-white' : 'bg-white text-[#3D3D3D]/60')
-                      }
-                    >
-                      {chip.label}
-                    </button>
-                  ))}
-                </div>
               </div>
               {pendingFiles.length > 0 && (
                 <div className="max-w-xl mx-auto mb-4 p-4 rounded-xl bg-[#F4F6F8]">
-                  <p className="text-[10px] font-semibold uppercase tracking-wide text-[#3D3D3D]/40 font-body mb-2">
-                    {pendingFiles.length} {pendingFiles.length === 1 ? 'foto selecionada' : 'fotos selecionadas'}
-                  </p>
-                  <ul className="mb-3 max-h-32 overflow-y-auto space-y-1">
-                    {pendingFiles.map((f, idx) => (
-                      <li key={f.name + f.size} className="flex items-center justify-between gap-2 text-xs font-body text-[#3D3D3D]/70">
-                        <span className="truncate">{f.name}</span>
-                        <button
-                          type="button"
-                          disabled={uploading}
-                          onClick={() => setPendingFiles((prev) => prev.filter((_, i) => i !== idx))}
-                          className="shrink-0 text-[#3D3D3D]/40 hover:text-red-500 disabled:opacity-40"
-                          aria-label={'Remover ' + f.name}
-                        >
-                          ✕
-                        </button>
-                      </li>
-                    ))}
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-[#3D3D3D]/40 font-body">
+                      {pendingFiles.length} {pendingFiles.length === 1 ? 'foto selecionada' : 'fotos selecionadas'}
+                    </p>
+                    {analyzingCount > 0 && (
+                      <p className="flex items-center gap-1.5 text-[10px] font-semibold font-body text-[#3e77db]">
+                        <span className="w-3 h-3 rounded-full border-2 border-[#3e77db] border-t-transparent animate-spin" />
+                        IA analisando {analyzingCount} {analyzingCount === 1 ? 'foto' : 'fotos'}...
+                      </p>
+                    )}
+                  </div>
+                  <ul className="mb-3 max-h-[420px] overflow-y-auto space-y-2 pr-1">
+                    {pendingFiles.map((item) => {
+                      const chipLabel = (id: string) =>
+                        getAllEntryTagChips().find((c) => c.id === id)?.label || SUBJECT_CHIPS.find((c) => c.id === id)?.label || id
+                      return (
+                        <li key={item.key} className="rounded-lg bg-white p-2.5">
+                          <div className="flex items-start gap-3">
+                            <img src={item.preview} alt="" className="w-14 h-14 rounded-md object-cover shrink-0 bg-[#F4F6F8]" />
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="text-xs font-body text-[#101e37] truncate">{item.file.name}</p>
+                                <button
+                                  type="button"
+                                  disabled={uploading}
+                                  onClick={() => removePending(item.key)}
+                                  className="shrink-0 text-[#3D3D3D]/40 hover:text-red-500 disabled:opacity-40 text-xs"
+                                  aria-label={'Remover ' + item.file.name}
+                                >
+                                  ✕
+                                </button>
+                              </div>
+                              {item.status === 'analisando' ? (
+                                <p className="mt-1 text-[10px] font-body text-[#3e77db]">Analisando com IA...</p>
+                              ) : (
+                                <>
+                                  {item.status === 'erro' && (
+                                    <p className="mt-1 text-[10px] font-body text-amber-600">A IA nao conseguiu analisar esta foto. Marque as tags manualmente.</p>
+                                  )}
+                                  <div className="mt-1.5 flex flex-wrap gap-1">
+                                    {[...item.styles, ...item.subjects].map((id) => (
+                                      <span key={id} className="px-2 py-0.5 rounded-md bg-[#101e37] text-white text-[10px] font-semibold font-body">
+                                        {chipLabel(id)}
+                                      </span>
+                                    ))}
+                                    <button
+                                      type="button"
+                                      disabled={uploading}
+                                      onClick={() => updatePending(item.key, { open: !item.open })}
+                                      className="px-2 py-0.5 rounded-md bg-[#F4F6F8] text-[#3e77db] text-[10px] font-semibold font-body disabled:opacity-40"
+                                    >
+                                      {item.open ? 'Fechar' : 'Editar tags'}
+                                    </button>
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                          {item.open && item.status !== 'analisando' && (
+                            <div className="mt-2.5 pt-2.5 border-t border-black/[0.06]">
+                              <p className="text-[10px] font-semibold uppercase tracking-wide text-[#3D3D3D]/40 font-body mb-1.5">Tags</p>
+                              <div className="flex flex-wrap gap-1.5 mb-2.5">
+                                {getAllEntryTagChips().map((chip) => (
+                                  <button
+                                    key={chip.id}
+                                    type="button"
+                                    onClick={() => togglePendingTag(item.key, 'styles', chip.id)}
+                                    className={
+                                      'px-2.5 py-1 rounded-lg text-[11px] font-semibold font-body transition-colors ' +
+                                      (item.styles.includes(chip.id) ? 'bg-[#101e37] text-white' : 'bg-[#F4F6F8] text-[#3D3D3D]/60')
+                                    }
+                                  >
+                                    {chip.label}
+                                  </button>
+                                ))}
+                              </div>
+                              <p className="text-[10px] font-semibold uppercase tracking-wide text-[#3D3D3D]/40 font-body mb-1.5">Quem aparece</p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {SUBJECT_CHIPS.map((chip) => (
+                                  <button
+                                    key={chip.id}
+                                    type="button"
+                                    onClick={() => togglePendingTag(item.key, 'subjects', chip.id)}
+                                    className={
+                                      'px-2.5 py-1 rounded-lg text-[11px] font-semibold font-body transition-colors ' +
+                                      (item.subjects.includes(chip.id) ? 'bg-[#101e37] text-white' : 'bg-[#F4F6F8] text-[#3D3D3D]/60')
+                                    }
+                                  >
+                                    {chip.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </li>
+                      )
+                    })}
                   </ul>
                   <div className="flex gap-2">
                     <button
                       type="button"
                       onClick={handleUpload}
-                      disabled={uploading}
+                      disabled={uploading || analyzingCount > 0}
                       className="px-4 py-2 rounded-lg bg-[#101e37] hover:bg-[#0d1929] text-white text-xs font-semibold font-body transition-colors disabled:opacity-40"
                     >
-                      {uploading ? 'Enviando...' : 'Enviar ' + pendingFiles.length + (pendingFiles.length === 1 ? ' foto' : ' fotos')}
+                      {uploading ? 'Enviando...' : analyzingCount > 0 ? 'Aguardando a IA...' : 'Enviar ' + pendingFiles.length + (pendingFiles.length === 1 ? ' foto' : ' fotos')}
                     </button>
                     <button
                       type="button"
-                      onClick={() => setPendingFiles([])}
+                      onClick={clearPending}
                       disabled={uploading}
                       className="px-4 py-2 rounded-lg bg-white text-[#3D3D3D]/60 text-xs font-semibold font-body disabled:opacity-40"
                     >
