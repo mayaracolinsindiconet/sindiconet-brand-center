@@ -186,17 +186,28 @@ export default function FundacaoPage() {
                     <span className="w-3 h-3 rounded-full border-2 border-[#101e37]" />
                     Manifesto · O convite é uma pergunta
                   </p>
-                  <div className="space-y-6 max-w-3xl font-headline text-white">
-                    <p className="text-2xl md:text-3xl font-bold leading-snug">
-                      Há 30 anos, alguém cuida de condomínio. E há 30 anos, essa pessoa pergunta.{' '}
-                      <span className="text-[#101e37]">Pode multar? Pode cobrar? Pode reformar? Quem paga? Quem decide?</span>
-                    </p>
-                    <p className="text-lg md:text-xl font-bold leading-relaxed text-white/90">Cada pergunta virou uma matéria. Uma coluna. Uma decisão comentada. Um curso. Uma cotação. Um encontro. Vinte mil respostas, escritas por quem entende de condomínio.</p>
-                    <p className="text-lg md:text-xl font-bold leading-relaxed text-white/90">Hoje, cada uma delas responde à sua pergunta. Não uma inteligência que sabe de tudo. Uma inteligência que sabe de condomínio.</p>
-                    <p className="text-lg md:text-xl font-bold leading-relaxed text-white/90">Dentro do conteúdo. Da capacitação. Dos fornecedores. Da comunidade. Dos dados. Dos eventos. Num só lugar. Para quem cuida.</p>
+                  <div className="max-w-3xl font-headline text-white">
+                    <p className="text-2xl md:text-3xl font-bold leading-snug">Quem cuida de condomínio pergunta.</p>
+                    <p className="text-2xl md:text-3xl font-bold leading-snug text-[#101e37] mt-2">Pode multar? Pode cobrar? Pode reformar? Quem paga? Quem decide?</p>
+                    <div className="mt-8 space-y-3 text-lg md:text-xl font-bold leading-relaxed text-white/90">
+                      <p>Há 30 anos, o SíndicoNet responde.</p>
+                      <p>Mais de 20 mil vezes. Em matérias, vídeos, cursos e decisões comentadas.</p>
+                      <p>Mas quem cuida nunca quis só a resposta.</p>
+                      <p>Quer o ano planejado. A conta fechada. O contrato entendido. A comunicação pronta. O prédio em ordem.</p>
+                      <p>E não quer estar sozinho.</p>
+                      <p>Hoje, todas essas respostas viraram inteligência.</p>
+                      <p>Que responde, planeja e constrói com você.</p>
+                      <p>No conteúdo que você lê. No curso que você faz. Na cotação que você pede. Na comunidade onde você troca. No evento onde a gente se encontra.</p>
+                      <p>Inteligência artificial em cada caminho. Gente de verdade em cada decisão.</p>
+                      <p>Um só lugar. Um só login. Uma só inteligência.</p>
+                      <p>Não uma inteligência que sabe de tudo. Uma inteligência que sabe de condomínio.</p>
+                      <p>Para quem cuida.</p>
+                    </div>
                   </div>
                   <div className="mt-10 pt-8 border-t border-white/20">
-                    <p className="font-headline font-bold text-4xl md:text-5xl text-[#101e37] leading-tight">Pergunte ao SíndicoNet.</p>
+                    <p className="font-headline font-bold text-4xl md:text-5xl text-[#101e37] leading-tight">Pergunte. Planeje. Construa.</p>
+                    <p className="font-headline font-bold text-2xl md:text-3xl text-white leading-tight mt-2">Com o SíndicoNet.</p>
+                    <p className="font-headline font-bold text-base md:text-lg text-white/75 mt-6">Inteligência para quem cuida de condomínio.</p>
                   </div>
                 </div>
               </div>
