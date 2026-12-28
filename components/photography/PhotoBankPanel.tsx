@@ -120,6 +120,24 @@ type BankEntry = {
 
 type Stage = 'form' | 'preview'
 
+// Versoes otimizadas geradas no servidor (ver lib/image-optimizer.ts).
+type VariantTier = 'superleve' | 'equilibrada' | 'alta'
+type VariantState =
+  | { status: 'loading' }
+  | { status: 'error' }
+  | { status: 'ready'; url: string; width: number; height: number; bytes: number; score: number; ok: boolean; note?: string }
+
+const VARIANT_TIERS: { tier: VariantTier; label: string; hint: string }[] = [
+  { tier: 'equilibrada', label: 'Equilibrada', hint: 'Menor peso mantendo qualidade muito alta. Indicada para a maioria dos usos.' },
+  { tier: 'superleve', label: 'Superleve (até 50 KB)', hint: 'Para quando o limite de 50 KB é obrigatório, como e-mail marketing.' },
+  { tier: 'alta', label: 'Alta qualidade', hint: 'Detalhes praticamente iguais ao original, com peso menor. Para uso profissional.' },
+]
+
+function formatBytes(n: number) {
+  if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1).replace('.', ',') + ' MB'
+  return Math.round(n / 1024) + ' KB'
+}
+
 export function PhotoBankPanel() {
   const [stage, setStage] = useState<Stage>('form')
   const [description, setDescription] = useState('')
@@ -171,7 +189,10 @@ export function PhotoBankPanel() {
   const [filterMatch, setFilterMatch] = useState<'all' | 'any'>('all')
   const [withMonogram, setWithMonogram] = useState(true)
   const [lightweight, setLightweight] = useState(false)
-  const [downloadMode, setDownloadMode] = useState<'original' | 'small' | null>(null)
+  const [downloadMode, setDownloadMode] = useState<'original' | 'small' | VariantTier | null>(null)
+  // chave: id + monograma; valor: estado de cada versao otimizada
+  const [variants, setVariants] = useState<Record<string, Partial<Record<VariantTier, VariantState>>>>({})
+  const [originalInfo, setOriginalInfo] = useState<Record<string, { bytes?: number; width?: number; height?: number }>>({})
   // Filtro do banco e INDEPENDENTE do botao SíndicoNet / PRO usado na geracao de prompt.
   const [filterProfiles, setFilterProfiles] = useState<string[]>([])
   const activeProfileFilter = filterProfiles.join(',')
@@ -714,6 +735,63 @@ export function PhotoBankPanel() {
       // usuario pode tentar novamente
     } finally {
       setSavingTags(false)
+    }
+  }
+
+  const variantKey = (id: string, mono: boolean) => id + (mono ? ':m' : ':s')
+
+  useEffect(() => {
+    if (!lightboxEntry) return
+    const entry = lightboxEntry
+    const key = variantKey(entry.id, withMonogram)
+    // peso do original (para mostrar o percentual de reducao)
+    if (originalInfo[entry.id]?.bytes === undefined) {
+      fetch(entry.imageUrl, { method: 'HEAD' })
+        .then((r) => {
+          const len = Number(r.headers.get('content-length') || 0)
+          if (len) setOriginalInfo((prev) => ({ ...prev, [entry.id]: { ...prev[entry.id], bytes: len } }))
+        })
+        .catch(() => {})
+    }
+    for (const { tier } of VARIANT_TIERS) {
+      const current = variants[key]?.[tier]
+      if (current && current.status !== 'error') continue
+      setVariants((prev) => ({ ...prev, [key]: { ...prev[key], [tier]: { status: 'loading' } } }))
+      fetch('/api/photo-bank/variants?id=' + encodeURIComponent(entry.id) + '&tier=' + tier + '&monogram=' + (withMonogram ? '1' : '0'))
+        .then(async (r) => {
+          const data = await r.json().catch(() => ({}))
+          if (!r.ok || !data.url) throw new Error(data.error || 'falha')
+          setVariants((prev) => ({
+            ...prev,
+            [key]: { ...prev[key], [tier]: { status: 'ready', url: data.url, width: data.width, height: data.height, bytes: data.bytes, score: data.score, ok: data.ok, note: data.note } },
+          }))
+        })
+        .catch(() => setVariants((prev) => ({ ...prev, [key]: { ...prev[key], [tier]: { status: 'error' } } })))
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lightboxEntry, withMonogram])
+
+  async function downloadVariant(entry: BankEntry, tier: VariantTier) {
+    const v = variants[variantKey(entry.id, withMonogram)]?.[tier]
+    if (!v || v.status !== 'ready') return
+    setDownloadingId(entry.id)
+    setDownloadMode(tier)
+    try {
+      const blob = await (await fetch(v.url)).blob()
+      const baseName = (entry.description || entry.id).replace(/[^a-zA-Z0-9-_ ]/g, '')
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = baseName + '-' + tier + '.jpg'
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+    } catch {
+      window.open(v.url, '_blank')
+    } finally {
+      setDownloadingId(null)
+      setDownloadMode(null)
     }
   }
 
@@ -1408,6 +1486,11 @@ export function PhotoBankPanel() {
             <img
               src={lightboxEntry.imageUrl}
               alt={lightboxEntry.description}
+              onLoad={(e) => {
+                const el = e.currentTarget
+                const id = lightboxEntry.id
+                setOriginalInfo((prev) => ({ ...prev, [id]: { ...prev[id], width: el.naturalWidth, height: el.naturalHeight } }))
+              }}
               className={"w-full object-contain bg-[#F4F6F8] " + (reviewPin ? "max-h-[38vh]" : "max-h-[70vh]")}
             />
             <div className="p-4">
@@ -1419,14 +1502,7 @@ export function PhotoBankPanel() {
                   disabled={downloadingId === lightboxEntry.id}
                   className="px-4 py-2 rounded-lg bg-[#3e77db] hover:bg-[#2d63c8] text-white text-xs font-semibold font-body transition-colors disabled:opacity-40"
                 >
-                  {downloadingId === lightboxEntry.id && downloadMode === 'original' ? 'Baixando...' : 'Baixar'}
-                </button>
-                <button
-                  onClick={() => downloadImage(lightboxEntry, 'small')}
-                  disabled={downloadingId === lightboxEntry.id}
-                  className="px-4 py-2 rounded-lg bg-[#101e37] hover:bg-[#0d1929] text-white text-xs font-semibold font-body transition-colors disabled:opacity-40"
-                >
-                  {downloadingId === lightboxEntry.id && downloadMode === 'small' ? 'Gerando...' : 'Baixar até 50 KB'}
+                  {downloadingId === lightboxEntry.id && downloadMode === 'original' ? 'Baixando...' : 'Baixar original'}
                 </button>
                 {reviewPin && (
                   <button
@@ -1448,6 +1524,80 @@ export function PhotoBankPanel() {
                 />
                 Adicionar monograma SíndicoNet (80% de opacidade, canto inferior direito) ao baixar
               </label>
+
+              {(() => {
+                const entry = lightboxEntry
+                const key = variantKey(entry.id, withMonogram)
+                const orig = originalInfo[entry.id] || {}
+                const ext = (entry.imageUrl.split('?')[0].split('.').pop() || '').toUpperCase().replace('JPEG', 'JPG')
+                const eq = variants[key]?.equilibrada
+                return (
+                  <div className="mt-4 pt-4 border-t border-black/[0.06]">
+                    <div className="flex items-baseline justify-between gap-2 mb-2">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-[#3D3D3D]/40 font-body">Versões otimizadas</p>
+                      <p className="text-[10px] font-body text-[#3D3D3D]/50">
+                        Original: {ext}
+                        {orig.width ? ' · ' + orig.width + '×' + orig.height + ' px' : ''}
+                        {orig.bytes ? ' · ' + formatBytes(orig.bytes) : ''}
+                      </p>
+                    </div>
+                    <div className="space-y-2">
+                      {VARIANT_TIERS.map(({ tier, label, hint }) => {
+                        const v = variants[key]?.[tier]
+                        const reduction = v && v.status === 'ready' && orig.bytes ? Math.max(0, Math.round((1 - v.bytes / orig.bytes) * 100)) : null
+                        const recommended = tier === 'equilibrada'
+                        return (
+                          <div
+                            key={tier}
+                            className={'rounded-xl p-3 flex flex-col sm:flex-row sm:items-center gap-3 ' + (recommended ? 'bg-[#3e77db]/[0.06] ring-1 ring-[#3e77db]/30' : 'bg-[#F4F6F8]')}
+                          >
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2">
+                                <p className="text-xs font-semibold font-body text-[#101e37]">{label}</p>
+                                {recommended && (
+                                  <span className="px-1.5 py-0.5 rounded bg-[#3e77db] text-white text-[9px] font-semibold uppercase tracking-wide font-body">Recomendada</span>
+                                )}
+                              </div>
+                              <p className="text-[10px] font-body text-[#3D3D3D]/50 mt-0.5">{hint}</p>
+                              {(!v || v.status === 'loading') && <p className="text-[10px] font-body text-[#3e77db] mt-1">Calculando a melhor versão...</p>}
+                              {v?.status === 'error' && <p className="text-[10px] font-body text-red-500 mt-1">Não foi possível gerar esta versão agora.</p>}
+                              {v?.status === 'ready' && (
+                                <p className="text-[11px] font-body text-[#3D3D3D]/70 mt-1">
+                                  <strong className="text-[#101e37]">{formatBytes(v.bytes)}</strong> · JPG · {v.width}×{v.height} px
+                                  {reduction !== null ? ' · ' + reduction + '% menor que o original' : ''}
+                                </p>
+                              )}
+                              {tier !== 'superleve' && v?.status === 'ready' && v.note && (
+                                <p className="text-[10px] font-body text-amber-700 mt-1">{v.note}</p>
+                              )}
+                              {tier === 'superleve' && v?.status === 'ready' && !v.ok && (
+                                <p className="text-[10px] font-body text-amber-700 mt-1">
+                                  Esta imagem não chega a 50 KB sem perder qualidade visível.
+                                  {eq && eq.status === 'ready' ? ' A versão equilibrada tem ' + formatBytes(eq.bytes) + ' e mantém a qualidade.' : ''}
+                                </p>
+                              )}
+                            </div>
+                            <button
+                              onClick={() => downloadVariant(entry, tier)}
+                              disabled={v?.status !== 'ready' || downloadingId === entry.id}
+                              className={
+                                'shrink-0 px-4 py-2 rounded-lg text-xs font-semibold font-body transition-colors disabled:opacity-40 ' +
+                                (recommended ? 'bg-[#3e77db] hover:bg-[#2d63c8] text-white' : 'bg-[#101e37] hover:bg-[#0d1929] text-white')
+                              }
+                            >
+                              {downloadingId === entry.id && downloadMode === tier
+                                ? 'Baixando...'
+                                : tier === 'superleve' && v?.status === 'ready' && !v.ok
+                                  ? 'Baixar mesmo assim'
+                                  : 'Baixar'}
+                            </button>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )
+              })()}
 
               {reviewPin && (
                 <div className="mt-4 pt-4 border-t border-black/[0.06]">
